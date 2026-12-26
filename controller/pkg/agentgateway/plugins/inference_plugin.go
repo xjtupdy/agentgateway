@@ -44,7 +44,7 @@ func NewInferencePlugin(agw *AgwCollections) AgwPlugin {
 				BuildReferences: func(input PolicyPluginInput) krt.Collection[*PolicyAttachment] {
 					return krt.NewCollection(agw.InferencePools, func(krtctx krt.HandlerContext, pool *inf.InferencePool) **PolicyAttachment {
 						epr := pool.Spec.EndpointPickerRef
-						if epr == nil {
+						if epr == nil || endpointPickerGroupKind(epr) != wellknown.ServiceGVK.GroupKind() {
 							return nil
 						}
 						self := utils.TypedNamespacedName{
@@ -165,6 +165,13 @@ func translatePoliciesForInferencePool(
 	return status, infPolicies
 }
 
+func endpointPickerGroupKind(epr *inf.EndpointPickerRef) schema.GroupKind {
+	return schema.GroupKind{
+		Group: string(ptr.OrEmpty(epr.Group)),
+		Kind:  cmp.Or(string(epr.Kind), wellknown.ServiceKind),
+	}
+}
+
 func validateInferencePoolEndpointPickerRef(krtctx krt.HandlerContext, pool *inf.InferencePool, services krt.Collection[*corev1.Service]) error {
 	epr := pool.Spec.EndpointPickerRef
 	if epr == nil {
@@ -172,17 +179,13 @@ func validateInferencePoolEndpointPickerRef(krtctx krt.HandlerContext, pool *inf
 	}
 	var errs []string
 
-	if epr.Group != nil && *epr.Group != "" {
-		errs = append(errs, fmt.Sprintf("endpointPickerRef.group must be empty, got %q", *epr.Group))
+	gk := endpointPickerGroupKind(epr)
+	if gk.Group != "" {
+		errs = append(errs, fmt.Sprintf("endpointPickerRef.group must be empty, got %q", gk.Group))
 	}
 
-	kind := epr.Kind
-	if kind == "" {
-		// InferencePool defaults this field to Service.
-		kind = wellknown.ServiceKind
-	}
-	if kind != wellknown.ServiceKind {
-		errs = append(errs, fmt.Sprintf("endpointPickerRef.kind must be %q, got %q", wellknown.ServiceKind, kind))
+	if gk.Kind != wellknown.ServiceKind {
+		errs = append(errs, fmt.Sprintf("endpointPickerRef.kind must be %q, got %q", wellknown.ServiceKind, gk.Kind))
 	}
 
 	if epr.Port == nil {
